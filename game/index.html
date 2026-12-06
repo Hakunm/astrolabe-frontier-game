@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASTROLABE FRONTIER — Deep Space Cartography & Surface Expedition</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%23080e1c' stroke='%23f2bc5e' stroke-width='2.5'/><circle cx='16' cy='16' r='5' fill='%2345eedd'/></svg>" />
+  <link rel="stylesheet" href="./styles/cockpit.css" />
+</head>
+<body>
+  <div id="viewport-shell">
+    <canvas id="game-canvas" width="1280" height="800" aria-label="Astrolabe Frontier viewport"></canvas>
+
+    <!-- Top-Left Resource & Expedition Telemetry -->
+    <header id="hud-telemetry" class="hud-panel" aria-live="polite">
+      <div class="panel-header">
+        <span class="vessel-tag">S.S.V. ASTROLABE</span>
+        <span id="hud-mode-badge" class="mode-badge">ORBITAL FLIGHT</span>
+      </div>
+      <div class="metric-row">
+        <span class="metric-label" id="lbl-primary">FUEL</span>
+        <div class="bar-track"><div id="bar-fuel" class="bar-fill fuel-fill" style="width:100%"></div></div>
+        <span id="val-fuel" class="metric-val">100%</span>
+      </div>
+      <div class="metric-row">
+        <span class="metric-label" id="lbl-secondary">HULL</span>
+        <div class="bar-track"><div id="bar-hull" class="bar-fill hull-fill" style="width:100%"></div></div>
+        <span id="val-hull" class="metric-val">100%</span>
+      </div>
+      <div class="stat-grid">
+        <div class="stat-chip">
+          <span class="chip-k">CYCLE</span>
+          <span id="val-day" class="chip-v amber">DAY 1 / 30</span>
+        </div>
+        <div class="stat-chip">
+          <span class="chip-k">DATA</span>
+          <span id="val-data" class="chip-v cyan">0 CR</span>
+        </div>
+        <div class="stat-chip">
+          <span class="chip-k">RELICS</span>
+          <span id="val-relics" class="chip-v violet">0 / 7</span>
+        </div>
+        <div class="stat-chip">
+          <span class="chip-k">ZONE</span>
+          <span id="val-zone" class="chip-v">INNER HAVEN</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Top-Right Tactical Minimap -->
+    <aside id="hud-radar" class="hud-panel">
+      <div class="panel-header">
+        <span class="radar-title">SECTOR RADAR</span>
+        <span id="val-coords" class="radar-coords">0.0 · 0.0 AU</span>
+      </div>
+      <canvas id="minimap-canvas" width="212" height="172"></canvas>
+      <div id="radar-footer" class="radar-footer">
+        <span id="val-range" class="cyan">REACH 2.8 AU</span>
+        <span id="val-nearest" class="muted">NEAR: HAVEN</span>
+      </div>
+    </aside>
+
+    <!-- Bottom-Left Archival Discovery Log -->
+    <section id="hud-log" class="hud-panel">
+      <div class="panel-header">
+        <span class="log-title">EXPEDITION DISCOVERY LOG</span>
+        <span id="val-charted" class="log-count">1 / 12 SITES</span>
+      </div>
+      <ul id="log-entries" class="log-list"></ul>
+    </section>
+
+    <!-- Bottom-Right Contextual Action Bar -->
+    <nav id="hud-actions" class="hud-panel">
+      <div id="context-callout" class="context-callout hidden"></div>
+      <div class="action-buttons">
+        <button id="btn-scan" class="cmd-btn cyan-btn" type="button"><kbd>SPACE</kbd> PULSE SCAN</button>
+        <button id="btn-interact" class="cmd-btn amber-btn" type="button"><kbd>E</kbd> <span id="lbl-interact">LAND / DOCK</span></button>
+        <button id="btn-chart" class="cmd-btn" type="button"><kbd>M</kbd> STAR CHART</button>
+        <button id="btn-refit" class="cmd-btn violet-btn" type="button"><kbd>U</kbd> REFIT BAY</button>
+        <button id="btn-mute" class="cmd-btn icon-btn" type="button" title="Toggle Audio">SFX</button>
+      </div>
+      <div class="controls-hint">WASD / Arrows Thrust · Shift Brake · Click Space to Autopilot · Scroll / M Chart</div>
+    </nav>
+
+    <!-- Branching Discovery Field Report Modal -->
+    <div id="discovery-modal" class="modal-card hidden" role="dialog" aria-modal="true">
+      <div class="modal-kicker" id="disc-kicker">ANOMALY DECODED · DEEP SCAN</div>
+      <h2 id="disc-title" class="modal-title">Tidal Spire Vault</h2>
+      <p id="disc-body" class="modal-body"></p>
+      <div id="disc-rewards" class="disc-rewards"></div>
+      <div id="disc-choices" class="disc-choices"></div>
+    </div>
+
+    <!-- Ship Refit & Upgrade Bay Modal -->
+    <div id="refit-modal" class="modal-card hidden" role="dialog" aria-modal="true">
+      <div class="modal-kicker">ASTROLABE ENGINEERING · MODULE REFIT BAY</div>
+      <div class="refit-top">
+        <h2 class="modal-title">Install Survey Upgrades</h2>
+        <span id="refit-credits" class="chip-v cyan">0 CR</span>
+      </div>
+      <div id="refit-grid" class="refit-grid"></div>
+      <div class="modal-footer">
+        <span class="muted">Upgrades reshape range, fuel economy, scan reveal & rover endurance</span>
+        <button id="btn-close-refit" class="cmd-btn amber-btn" type="button"><kbd>ESC</kbd> CLOSE BAY</button>
+      </div>
+    </div>
+
+    <!-- Title & Expedition Summary Overlay -->
+    <div id="title-overlay" class="overlay-screen">
+      <div class="title-card">
+        <div class="title-eyebrow">DEEP-SPACE CARTOGRAPHY &amp; PLANETARY ROVER EXPEDITION</div>
+        <h1 class="game-title">ASTROLABE FRONTIER</h1>
+        <p class="title-sub">Chart three concentric stellar zones before Solar Cycle 30 closes. Manage fuel and Newtonian drift, pulse-scan hidden anomalies, land your six-wheel rover on alien worlds, and recover the lost Astrolabe Relics from the Abyssal Veil.</p>
+        <div class="title-pillars">
+          <div class="pillar"><strong>ORBITAL FLIGHT</strong><span>Newtonian thrust, gravity assists &amp; trajectory arcs</span></div>
+          <div class="pillar"><strong>ROVER DESCENT</strong><span>Land on planets to drill fuel veins &amp; monolith relics</span></div>
+          <div class="pillar"><strong>ROUTE DECISIONS</strong><span>Fuel, days &amp; discoveries reshape every next jump</span></div>
+        </div>
+        <button id="btn-launch" class="launch-btn" type="button">LAUNCH EXPEDITION <kbd>ENTER</kbd></button>
+      </div>
+    </div>
+
+    <div id="end-overlay" class="overlay-screen hidden">
+      <div class="title-card end-card">
+        <div id="end-kicker" class="title-eyebrow">EXPEDITION COMPLETE</div>
+        <h1 id="end-title" class="game-title">FRONTIER CHARTED</h1>
+        <p id="end-summary" class="title-sub"></p>
+        <div id="end-stats" class="end-stats"></div>
+        <button id="btn-restart" class="launch-btn" type="button">NEW EXPEDITION <kbd>R</kbd></button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
