@@ -20,7 +20,7 @@
       <div class="metric-row">
         <span class="metric-label" id="lbl-primary">FUEL</span>
         <div class="bar-track"><div id="bar-fuel" class="bar-fill fuel-fill" style="width:100%"></div></div>
-        <span id="val-fuel" class="metric-val">100%</span>
+        <span id="val-fuel" class="metric-val">100/100</span>
       </div>
       <div class="metric-row">
         <span class="metric-label" id="lbl-secondary">HULL</span>
@@ -34,7 +34,7 @@
         </div>
         <div class="stat-chip">
           <span class="chip-k">DATA</span>
-          <span id="val-data" class="chip-v cyan">0 CR</span>
+          <span id="val-data" class="chip-v cyan">120 CR</span>
         </div>
         <div class="stat-chip">
           <span class="chip-k">RELICS</span>
@@ -45,17 +45,18 @@
           <span id="val-zone" class="chip-v">INNER HAVEN</span>
         </div>
       </div>
+      <div id="flight-alert" class="flight-alert hidden"></div>
     </header>
 
-    <!-- Top-Right Tactical Minimap -->
+    <!-- Top-Right Dual-Mode Tactical Radar / Surface Lidar -->
     <aside id="hud-radar" class="hud-panel">
       <div class="panel-header">
-        <span class="radar-title">SECTOR RADAR</span>
+        <span id="radar-title" class="radar-title">SECTOR RADAR</span>
         <span id="val-coords" class="radar-coords">0.0 · 0.0 AU</span>
       </div>
       <canvas id="minimap-canvas" width="212" height="172"></canvas>
       <div id="radar-footer" class="radar-footer">
-        <span id="val-range" class="cyan">REACH 2.8 AU</span>
+        <span id="val-range" class="cyan">REACH 4.3 AU</span>
         <span id="val-nearest" class="muted">NEAR: HAVEN</span>
       </div>
     </aside>
@@ -64,7 +65,7 @@
     <section id="hud-log" class="hud-panel">
       <div class="panel-header">
         <span class="log-title">EXPEDITION DISCOVERY LOG</span>
-        <span id="val-charted" class="log-count">1 / 12 SITES</span>
+        <span id="val-charted" class="log-count">4 / 14 SITES</span>
       </div>
       <ul id="log-entries" class="log-list"></ul>
     </section>
@@ -75,46 +76,61 @@
       <div class="action-buttons">
         <button id="btn-scan" class="cmd-btn cyan-btn" type="button"><kbd>SPACE</kbd> PULSE SCAN</button>
         <button id="btn-interact" class="cmd-btn amber-btn" type="button"><kbd>E</kbd> <span id="lbl-interact">LAND / DOCK</span></button>
-        <button id="btn-chart" class="cmd-btn" type="button"><kbd>M</kbd> STAR CHART</button>
-        <button id="btn-refit" class="cmd-btn violet-btn" type="button"><kbd>U</kbd> REFIT BAY</button>
+        <button id="btn-chart" class="cmd-btn" type="button"><kbd>M</kbd> CHART</button>
+        <button id="btn-refit" class="cmd-btn violet-btn" type="button"><kbd>U</kbd> REFIT</button>
+        <button id="btn-codex" class="cmd-btn" type="button"><kbd>C</kbd> CODEX</button>
         <button id="btn-mute" class="cmd-btn icon-btn" type="button" title="Toggle Audio">SFX</button>
       </div>
-      <div class="controls-hint">WASD / Arrows Thrust · Shift Brake · Click Space to Autopilot · Scroll / M Chart</div>
+      <div class="controls-hint">WASD / Arrows Thrust · Shift Brake · Click Autopilot · M Chart · U Refit · C Codex</div>
     </nav>
 
-    <!-- Branching Discovery Field Report Modal -->
-    <div id="discovery-modal" class="modal-card hidden" role="dialog" aria-modal="true">
+    <!-- Non-Blocking Docked Branching Discovery Decision Card -->
+    <div id="discovery-modal" class="discovery-dock hidden" role="dialog" aria-modal="true">
       <div class="modal-kicker" id="disc-kicker">ANOMALY DECODED · DEEP SCAN</div>
-      <h2 id="disc-title" class="modal-title">Tidal Spire Vault</h2>
+      <h2 id="disc-title" class="modal-title">Singularity Harmonic Gate</h2>
       <p id="disc-body" class="modal-body"></p>
       <div id="disc-rewards" class="disc-rewards"></div>
       <div id="disc-choices" class="disc-choices"></div>
     </div>
 
     <!-- Ship Refit & Upgrade Bay Modal -->
-    <div id="refit-modal" class="modal-card hidden" role="dialog" aria-modal="true">
-      <div class="modal-kicker">ASTROLABE ENGINEERING · MODULE REFIT BAY</div>
+    <div id="refit-modal" class="modal-card wide-modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-kicker">ASTROLABE ENGINEERING · 6-MODULE REFIT BAY</div>
       <div class="refit-top">
         <h2 class="modal-title">Install Survey Upgrades</h2>
         <span id="refit-credits" class="chip-v cyan">0 CR</span>
       </div>
       <div id="refit-grid" class="refit-grid"></div>
       <div class="modal-footer">
-        <span class="muted">Upgrades reshape range, fuel economy, scan reveal & rover endurance</span>
+        <span class="muted">Modules reshape fuel range, solar-scooping, gravity slingshots &amp; rover endurance</span>
         <button id="btn-close-refit" class="cmd-btn amber-btn" type="button"><kbd>ESC</kbd> CLOSE BAY</button>
       </div>
     </div>
 
-    <!-- Title & Expedition Summary Overlay -->
+    <!-- Star Codex & Frontier Dossier Modal -->
+    <div id="codex-modal" class="modal-card wide-modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-kicker">ASTROLABE ARCHIVE · STAR CODEX &amp; RELIC LEDGER</div>
+      <div class="refit-top">
+        <h2 class="modal-title">Frontier Survey Codex</h2>
+        <span id="codex-summary" class="chip-v amber">0 / 14 CHARTED</span>
+      </div>
+      <div id="codex-grid" class="codex-grid"></div>
+      <div class="modal-footer">
+        <span id="codex-footnote" class="muted">Every world scanned and monolith drilled expands the Astrolabe Archive</span>
+        <button id="btn-close-codex" class="cmd-btn amber-btn" type="button"><kbd>ESC</kbd> CLOSE CODEX</button>
+      </div>
+    </div>
+
+    <!-- Title & Expedition Summary Overlays -->
     <div id="title-overlay" class="overlay-screen">
       <div class="title-card">
         <div class="title-eyebrow">DEEP-SPACE CARTOGRAPHY &amp; PLANETARY ROVER EXPEDITION</div>
         <h1 class="game-title">ASTROLABE FRONTIER</h1>
-        <p class="title-sub">Chart three concentric stellar zones before Solar Cycle 30 closes. Manage fuel and Newtonian drift, pulse-scan hidden anomalies, land your six-wheel rover on alien worlds, and recover the lost Astrolabe Relics from the Abyssal Veil.</p>
+        <p class="title-sub">Chart three escalating stellar zones before Solar Cycle 30 closes. Ride gravity slingshots, skim the binary star corona for fuel, pulse-scan derelict megastructures, deploy your six-wheel rover onto alien calderas, and claim the Prime Astrolabe Core in the Abyssal Veil.</p>
         <div class="title-pillars">
-          <div class="pillar"><strong>ORBITAL FLIGHT</strong><span>Newtonian thrust, gravity assists &amp; trajectory arcs</span></div>
-          <div class="pillar"><strong>ROVER DESCENT</strong><span>Land on planets to drill fuel veins &amp; monolith relics</span></div>
-          <div class="pillar"><strong>ROUTE DECISIONS</strong><span>Fuel, days &amp; discoveries reshape every next jump</span></div>
+          <div class="pillar"><strong>ORBITAL FLIGHT</strong><span>Newtonian drift, gravity slingshots &amp; solar corona scooping</span></div>
+          <div class="pillar"><strong>ROVER DESCENT</strong><span>Land on alien worlds to drill fuel veins &amp; relic monoliths</span></div>
+          <div class="pillar"><strong>ROUTE DECISIONS</strong><span>Fuel horizons, ion storms &amp; branching discoveries</span></div>
         </div>
         <button id="btn-launch" class="launch-btn" type="button">LAUNCH EXPEDITION <kbd>ENTER</kbd></button>
       </div>

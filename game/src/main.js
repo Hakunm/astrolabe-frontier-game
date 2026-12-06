@@ -1,18 +1,19 @@
 // Astrolabe Frontier — Fixed-timestep main game loop, mode transitions (Space <-> Rover Surface), & orchestration.
 import { MAX_CYCLES, TOTAL_RELICS, VIEW_HEIGHT, VIEW_WIDTH } from './config.js';
-import { createAudioEngine } from './audio.js';
-import { generateFrontier } from './galaxy.js';
-import { createHudController } from './hud.js';
-import { createInputController } from './input.js';
 import { dist } from './prng.js';
-import { hitTestChartBody, renderSectorMinimap, renderStarChartOverlay } from './rendererChart.js';
-import { renderSpaceScene } from './rendererSpace.js';
-import { renderSurfaceScene } from './rendererSurface.js';
-import { addLogEntry, createScannerState, firePulseScan, resolveDiscoveryChoice, spawnFloatingText, updateScanner } from './scanner.js';
-import { applyShotIfRequested } from './shots.js';
+import { generateFrontier } from './galaxy.js';
 import { applyShipUpgrade, createShip, updateShip } from './ship.js';
+import { createCodexState, recordLogEntry, recordRelicFound } from './codex.js';
+import { createScannerState, firePulseScan, resolveDiscoveryChoice, spawnFloatingText, updateScanner } from './scanner.js';
 import { createSurfaceExpedition, triggerSeismicPing, updateSurface } from './surface.js';
-import { createNebulaBackdrop, createPlanetSprite, createSurfaceTerrainCanvas } from './textures.js';
+import { createAsteroidSprites, createNebulaBackdrop, createPlanetSprite, createSurfaceTerrainCanvas } from './textures.js';
+import { createAudioEngine } from './audio.js';
+import { createInputController } from './input.js';
+import { createHudController } from './hud.js';
+import { hitTestChartBody, renderSectorMinimap, renderStarChartOverlay } from './rendererChart.js';
+import { renderSurfaceScene } from './rendererSurface.js';
+import { renderSpaceScene } from './rendererSpace.js';
+import { applyShotIfRequested } from './shots.js';
 
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
@@ -35,7 +36,9 @@ function buildAssets(galaxy) {
     }
   }
   return {
-    nebula: createNebulaBackdrop(galaxy.seed),
+    nebulaInner: createNebulaBackdrop(galaxy.seed, 'inner'),
+    nebulaAbyss: createNebulaBackdrop(galaxy.seed, 'abyss'),
+    asteroidSprites: createAsteroidSprites(galaxy.seed),
     planetSprites,
     surfaceCanvas: null,
   };
@@ -45,6 +48,7 @@ function initGame(seed = initialSeed, skipTitle = false) {
   const galaxy = generateFrontier(seed);
   const ship = createShip();
   const scanner = createScannerState();
+  const codex = createCodexState();
   assets = buildAssets(galaxy);
   state = {
     mode: skipTitle ? 'space' : 'title',
@@ -52,12 +56,14 @@ function initGame(seed = initialSeed, skipTitle = false) {
     ship,
     galaxy,
     scanner,
+    codex,
     surface: null,
     surfaceNear: null,
     nearestBody: null,
-    camera: { x: ship.x + 120, y: ship.y + 40 },
+    camera: { x: 545, y: 55 },
     chartOpen: false,
     refitOpen: false,
+    codexOpen: false,
   };
   applyShotIfRequested(state, assets);
 }
@@ -67,7 +73,7 @@ function findNearestInteractable(ship, galaxy) {
   let bestDist = Infinity;
   for (const b of galaxy.bodies) {
     const d = dist(ship.x, ship.y, b.x, b.y);
-    const range = b.radius + (b.ringRadius ? 120 : 105);
+    const range = b.radius + (b.ringRadius ? 128 : 112);
     if (d <= range && d < bestDist) {
       best = b;
       bestDist = d;
@@ -82,10 +88,9 @@ function handleInteract() {
 
   if (state.mode === 'surface' && state.surface) {
     if (state.surfaceNear?.nearLander) {
-      // Lift off from planetary surface back into orbital spaceflight!
       const b = state.surface.body;
-      addLogEntry(
-        state.scanner,
+      recordLogEntry(
+        state.codex,
         state.ship.day,
         `Lifted off from ${b.name} (+${state.surface.recoveredFuel} Fuel, +${state.surface.recoveredData} CR).`,
         state.surface.recoveredRelic ? 'RELIC SECURED' : 'ORBIT',
@@ -94,6 +99,7 @@ function handleInteract() {
       state.surface = null;
       state.surfaceNear = null;
       state.mode = 'space';
+      audio.setDrillLevel(0);
       audio.playDiscoveryChime(false);
     } else if (state.surfaceNear?.nearSite) {
       state.surface.rover.drillingSiteId = state.surfaceNear.nearSite.id;
@@ -102,7 +108,7 @@ function handleInteract() {
     return;
   }
 
-  if (state.chartOpen || state.refitOpen || state.scanner.activeDiscovery) return;
+  if (state.chartOpen || state.refitOpen || state.codexOpen || state.scanner.activeDiscovery) return;
   const target = state.nearestBody;
   if (!target) return;
 
@@ -110,11 +116,10 @@ function handleInteract() {
     state.ship.fuel = state.ship.maxFuel;
     state.ship.hull = state.ship.maxHull;
     state.refitOpen = true;
-    addLogEntry(state.scanner, state.ship.day, `Docked at ${target.name} — Tanks full & hull restored.`, '100% FUEL', 'fuel');
-    spawnFloatingText(state.scanner, target.x, target.y - 45, 'REFUELED & REPAIRED', '#f2bc5e');
+    recordLogEntry(state.codex, state.ship.day, `Docked at ${target.name} — Tanks full & hull restored.`, '100% FUEL', 'fuel');
+    spawnFloatingText(state.scanner, target.x, target.y - 48, 'REFUELED & REPAIRED', '#f2bc5e');
     audio.playDiscoveryChime(false);
   } else if (target.landable) {
-    // Enter Planetary Surface Rover Mode!
     const surf = createSurfaceExpedition(target, state.ship);
     assets.surfaceCanvas = createSurfaceTerrainCanvas(target, surf.craters);
     state.surface = surf;
@@ -129,15 +134,16 @@ function handleInteract() {
     state.ship.relics += 1;
     state.ship.data += target.dataYield;
     state.ship.fuel = Math.min(state.ship.maxFuel, state.ship.fuel + target.fuelYield);
-    addLogEntry(state.scanner, state.ship.day, `Singularity Spire — ${target.relicName} stabilized!`, `+${target.dataYield} CR · +1 RELIC`, 'relic');
-    spawnFloatingText(state.scanner, target.x, target.y - 78, 'PRIME ASTROLABE CORE CLAIMED!', '#d18bff');
+    recordRelicFound(state.codex, target, target.relicName, state.ship.day);
+    recordLogEntry(state.codex, state.ship.day, `Singularity Spire — ${target.relicName} stabilized!`, `+${target.dataYield} CR · +1 RELIC`, 'relic');
+    spawnFloatingText(state.scanner, target.x, target.y - 84, 'PRIME ASTROLABE CORE CLAIMED!', '#d89cff');
     audio.playDiscoveryChime(true);
   } else if (!target.harvested && target.fuelYield > 0) {
     target.harvested = true;
     state.ship.fuel = Math.min(state.ship.maxFuel, state.ship.fuel + target.fuelYield);
-    state.ship.data += Math.round(target.dataYield * 0.4);
-    addLogEntry(state.scanner, state.ship.day, `${target.name} — Ring / derelict fuel reserves harvested.`, `+${target.fuelYield} FUEL`, 'fuel');
-    spawnFloatingText(state.scanner, target.x, target.y - target.radius - 16, `+${target.fuelYield} FUEL`, '#f2bc5e');
+    state.ship.data += Math.round(target.dataYield * 0.45);
+    recordLogEntry(state.codex, state.ship.day, `${target.name} — Ring / vault fuel reserves skimmed.`, `+${target.fuelYield} FUEL`, 'fuel');
+    spawnFloatingText(state.scanner, target.x, target.y - target.radius - 18, `+${target.fuelYield} FUEL`, '#f2bc5e');
     audio.playDiscoveryChime(false);
   }
 }
@@ -149,7 +155,7 @@ function handleScan() {
     triggerSeismicPing(state.surface, audio);
     return;
   }
-  if (!state.chartOpen && !state.refitOpen && !state.scanner.activeDiscovery) {
+  if (!state.chartOpen && !state.refitOpen && !state.codexOpen && !state.scanner.activeDiscovery) {
     firePulseScan(state.ship, state.scanner, audio);
   }
 }
@@ -160,13 +166,19 @@ const hud = createHudController({
   onToggleChart: (force) => {
     if (!state || state.mode !== 'space') return;
     state.chartOpen = typeof force === 'boolean' ? force : !state.chartOpen;
-    if (state.chartOpen) state.refitOpen = false;
+    if (state.chartOpen) { state.refitOpen = false; state.codexOpen = false; }
     audio.playUiClick();
   },
   onToggleRefit: (force) => {
     if (!state || state.mode === 'title' || state.mode === 'ended') return;
     state.refitOpen = typeof force === 'boolean' ? force : !state.refitOpen;
-    if (state.refitOpen) state.chartOpen = false;
+    if (state.refitOpen) { state.chartOpen = false; state.codexOpen = false; }
+    audio.playUiClick();
+  },
+  onToggleCodex: (force) => {
+    if (!state || state.mode === 'title' || state.mode === 'ended') return;
+    state.codexOpen = typeof force === 'boolean' ? force : !state.codexOpen;
+    if (state.codexOpen) { state.chartOpen = false; state.refitOpen = false; }
     audio.playUiClick();
   },
   onToggleMute: () => audio.toggleMute(),
@@ -181,12 +193,12 @@ const hud = createHudController({
     audio.playDiscoveryChime(false);
   },
   onChooseDiscovery: (idx) => {
-    resolveDiscoveryChoice(idx, state.scanner, state.galaxy, state.ship, audio);
+    resolveDiscoveryChoice(idx, state.scanner, state.galaxy, state.ship, state.codex, audio);
   },
   onBuyUpgrade: (upgradeId) => {
     const u = applyShipUpgrade(state.ship, upgradeId);
     if (u) {
-      addLogEntry(state.scanner, state.ship.day, `Refit installed: ${u.name}.`, u.shortTag, 'fuel');
+      recordLogEntry(state.codex, state.ship.day, `Refit installed: ${u.name}.`, u.shortTag, 'fuel');
       audio.playDiscoveryChime(true);
     }
   },
@@ -198,20 +210,27 @@ const input = createInputController(canvas, {
   onToggleChart: () => {
     if (state.mode === 'space') {
       state.chartOpen = !state.chartOpen;
-      if (state.chartOpen) state.refitOpen = false;
+      if (state.chartOpen) { state.refitOpen = false; state.codexOpen = false; }
       audio.playUiClick();
     }
   },
   onToggleRefit: () => {
     if (state.mode === 'space' || state.mode === 'surface') {
       state.refitOpen = !state.refitOpen;
-      if (state.refitOpen) state.chartOpen = false;
+      if (state.refitOpen) { state.chartOpen = false; state.codexOpen = false; }
+      audio.playUiClick();
+    }
+  },
+  onToggleCodex: () => {
+    if (state.mode === 'space' || state.mode === 'surface') {
+      state.codexOpen = !state.codexOpen;
+      if (state.codexOpen) { state.chartOpen = false; state.refitOpen = false; }
       audio.playUiClick();
     }
   },
   onDigit: (idx) => {
     if (state.scanner.activeDiscovery) {
-      resolveDiscoveryChoice(idx, state.scanner, state.galaxy, state.ship, audio);
+      resolveDiscoveryChoice(idx, state.scanner, state.galaxy, state.ship, state.codex, audio);
     }
   },
   onConfirm: () => {
@@ -225,9 +244,26 @@ const input = createInputController(canvas, {
   onEscape: () => {
     state.chartOpen = false;
     state.refitOpen = false;
+    state.codexOpen = false;
   },
   onRestartKey: () => {
     if (state.mode === 'ended') initGame(initialSeed + Math.floor(Math.random() * 900), true);
+  },
+  onRightClick: () => {
+    if (state.chartOpen) {
+      state.galaxy.selectedRoute = [];
+      audio.playUiClick();
+    }
+  },
+  onWheel: (deltaY) => {
+    if (state.mode !== 'space' || state.refitOpen || state.codexOpen || state.scanner.activeDiscovery) return;
+    if (deltaY > 25 && !state.chartOpen) {
+      state.chartOpen = true;
+      audio.playUiClick();
+    } else if (deltaY < -25 && state.chartOpen) {
+      state.chartOpen = false;
+      audio.playUiClick();
+    }
   },
   onCanvasClick: (mx, my) => {
     audio.unlock();
@@ -235,7 +271,7 @@ const input = createInputController(canvas, {
       state.mode = 'space';
       return;
     }
-    if (state.scanner.activeDiscovery || state.refitOpen) return;
+    if (state.scanner.activeDiscovery || state.refitOpen || state.codexOpen) return;
 
     if (state.chartOpen) {
       const hit = hitTestChartBody(mx, my, state.galaxy);
@@ -265,52 +301,64 @@ const input = createInputController(canvas, {
 function checkEndConditions() {
   if (state.mode === 'ended' || state.mode === 'title') return;
   const spireDone = state.galaxy.bodies.find((b) => b.id === 'singularity-spire')?.harvested;
+  const allCharted = state.galaxy.bodies.every((b) => b.discovered);
   if (state.ship.relics >= TOTAL_RELICS || (spireDone && state.ship.relics >= 4)) {
     state.mode = 'ended';
     audio.setThrusterLevel(0);
-    hud.showEndScreen(true, state.ship, state.galaxy);
+    hud.showEndScreen('prime', state.ship, state.galaxy);
+  } else if (allCharted && state.ship.relics >= 5) {
+    state.mode = 'ended';
+    audio.setThrusterLevel(0);
+    hud.showEndScreen('cartographer', state.ship, state.galaxy);
   } else if (state.ship.day >= MAX_CYCLES || (state.ship.fuel <= 0 && Math.hypot(state.ship.vx, state.ship.vy) < 4) || state.ship.hull <= 0) {
     state.mode = 'ended';
     audio.setThrusterLevel(0);
-    hud.showEndScreen(false, state.ship, state.galaxy);
+    hud.showEndScreen('closed', state.ship, state.galaxy);
   }
 }
 
 function step(dt) {
   state.time += dt;
 
-  if (state.mode === 'space' && !state.chartOpen && !state.refitOpen && !state.scanner.activeDiscovery) {
-    updateShip(state.ship, state.galaxy, input, dt, audio);
-    updateScanner(state.scanner, state.galaxy, state.ship, dt, audio);
+  if (state.mode === 'space' && !state.chartOpen && !state.refitOpen && !state.codexOpen && !state.scanner.activeDiscovery) {
+    updateShip(state.ship, state.galaxy, input, dt, audio, {
+      onSlingshot: (body) => {
+        state.codex.slingshotCount += 1;
+        spawnFloatingText(state.scanner, state.ship.x, state.ship.y - 36, `SLINGSHOT +ΔV (${body.name.split(' ')[0].toUpperCase()})`, '#7dffcb');
+      },
+      onSolarScoop: (amt) => {
+        state.codex.solarScoopTotal += amt;
+      },
+    });
+    updateScanner(state.scanner, state.galaxy, state.ship, state.codex, dt, audio);
     state.nearestBody = findNearestInteractable(state.ship, state.galaxy);
-    // Smooth look-ahead camera tracks ship + velocity vector
     const targetCamX = state.ship.x + state.ship.vx * 0.28;
     const targetCamY = state.ship.y + state.ship.vy * 0.28;
     state.camera.x += (targetCamX - state.camera.x) * Math.min(1, dt * 4.5);
     state.camera.y += (targetCamY - state.camera.y) * Math.min(1, dt * 4.5);
     checkEndConditions();
-  } else if (state.mode === 'surface' && state.surface && !state.refitOpen) {
+  } else if (state.mode === 'surface' && state.surface && !state.refitOpen && !state.codexOpen) {
     state.surfaceNear = updateSurface(state.surface, input, state.ship, dt, {
-      onLog: (txt, tone) => addLogEntry(state.scanner, state.ship.day, txt, '', tone),
+      onLog: (txt, tone) => recordLogEntry(state.codex, state.ship.day, txt, '', tone),
       onExtracted: (site, body) => {
-        addLogEntry(state.scanner, state.ship.day, `${body.name} — Drilled ${site.name}.`, `+${site.fuel}F +${site.data}CR`, site.kind === 'fuel' ? 'fuel' : 'info');
+        recordLogEntry(state.codex, state.ship.day, `${body.name} — Drilled ${site.name}.`, `+${site.fuel}F +${site.data}CR`, site.kind === 'fuel' ? 'fuel' : 'info');
         audio.playDiscoveryChime(false);
       },
       onRelic: (name, body) => {
-        addLogEntry(state.scanner, state.ship.day, `${body.name} — Relic ${name} extracted!`, '+1 RELIC', 'relic');
+        recordRelicFound(state.codex, body, name, state.ship.day);
+        recordLogEntry(state.codex, state.ship.day, `${body.name} — Relic ${name} extracted!`, '+1 RELIC', 'relic');
         audio.playDiscoveryChime(true);
       },
       onEmergencyRecall: () => {
-        addLogEntry(state.scanner, state.ship.day, `Rover emergency recall from ${state.surface.body.name}!`, '-12% HULL', 'warn');
+        recordLogEntry(state.codex, state.ship.day, `Rover emergency recall from ${state.surface.body.name}!`, '-12% HULL', 'warn');
         state.surface = null;
         state.mode = 'space';
       },
-    });
+    }, audio);
     checkEndConditions();
   } else if (state.mode === 'title') {
-    // Gentle scenic camera drift around the Inner Haven planets behind title screen
-    state.camera.x = 1090 + Math.cos(state.time * 0.14) * 90;
-    state.camera.y = 30 + Math.sin(state.time * 0.14) * 55;
+    state.camera.x = 555 + Math.cos(state.time * 0.14) * 65;
+    state.camera.y = 55 + Math.sin(state.time * 0.14) * 40;
   }
 }
 
@@ -318,7 +366,8 @@ function render() {
   if (state.mode === 'surface' && state.surface) {
     renderSurfaceScene(ctx, state.surface, assets.surfaceCanvas, Boolean(state.surfaceNear?.nearLander));
   } else if (state.chartOpen) {
-    renderStarChartOverlay(ctx, state);
+    const hovered = hitTestChartBody(input.mouseX, input.mouseY, state.galaxy);
+    renderStarChartOverlay(ctx, state, hovered);
   } else {
     renderSpaceScene(ctx, state, assets);
   }

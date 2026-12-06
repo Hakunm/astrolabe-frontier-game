@@ -1,11 +1,11 @@
-// Unified keyboard and mouse input controller for orbital flight, rover surface driving, Star Chart & modals.
+// Unified keyboard and mouse input controller for orbital flight, rover surface driving, Star Chart, Refit & Codex.
 import { VIEW_HEIGHT, VIEW_WIDTH } from './config.js';
 
 export function createInputController(canvas, actions) {
   const state = {
     keys: new Set(),
-    mouseX: VIEW_WIDTH / 2,
-    mouseY: VIEW_HEIGHT / 2,
+    mouseX: -999,
+    mouseY: -999,
     surfaceTarget: null,
   };
 
@@ -28,6 +28,7 @@ export function createInputController(canvas, actions) {
     else if (e.code === 'KeyE') actions.onInteract();
     else if (e.code === 'KeyM') actions.onToggleChart();
     else if (e.code === 'KeyU') actions.onToggleRefit();
+    else if (e.code === 'KeyC') actions.onToggleCodex();
     else if (e.code === 'Digit1') actions.onDigit(0);
     else if (e.code === 'Digit2') actions.onDigit(1);
     else if (e.code === 'Enter') actions.onConfirm();
@@ -50,10 +51,22 @@ export function createInputController(canvas, actions) {
   });
 
   canvas.addEventListener('mousedown', (e) => {
-    if (e.button !== 0) return;
-    const pt = toCanvasCoords(e);
-    actions.onCanvasClick(pt.x, pt.y);
+    if (e.button === 0) {
+      const pt = toCanvasCoords(e);
+      actions.onCanvasClick(pt.x, pt.y);
+    } else if (e.button === 2) {
+      actions.onRightClick?.();
+    }
   });
+
+  canvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+  });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    actions.onWheel?.(e.deltaY);
+  }, { passive: false });
 
   return state;
 }
